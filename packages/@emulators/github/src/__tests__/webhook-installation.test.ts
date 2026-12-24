@@ -899,6 +899,125 @@ describe("GitHub App installation token flow", () => {
     expect(body.repositories).toEqual([expect.objectContaining({ full_name: "octocat/hello-world" })]);
   });
 
+  it("lists only repositories granted to an installation token and paginates the result", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const privateKeyPem = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
+    const { app } = createTestApp({
+      users: [{ login: "octocat" }, { login: "other-user" }],
+      orgs: [{ login: "acme" }, { login: "other-org" }],
+      repos: [
+        { owner: "acme", name: "private-project", private: true },
+        { owner: "acme", name: "public-project" },
+        { owner: "acme", name: "excluded-public" },
+        { owner: "other-org", name: "unrelated-public" },
+        { owner: "other-user", name: "unrelated-user-public" },
+      ],
+      apps: [
+        {
+          app_id: 804,
+          slug: "repositories-app",
+          name: "Repositories App",
+          private_key: privateKeyPem,
+          installations: [
+            { installation_id: 104, account: "acme", repository_selection: "all" },
+            {
+              installation_id: 105,
+              account: "acme",
+              repository_selection: "selected",
+              repositories: ["acme/private-project", "acme/public-project"],
+            },
+            { installation_id: 106, account: "other-user", repository_selection: "all" },
+          ],
+        },
+      ],
+    });
+    const jwt = createAppJwt("804", privateKeyPem);
+    const mint = async (installationId: number, body: Record<string, unknown> = {}) => {
+      const response = await app.request(`${base}/app/installations/${installationId}/access_tokens`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(201);
+      return ((await response.json()) as { token: string }).token;
+    };
+    const list = (token: string, suffix = "") =>
+      app.request(`${base}/installation/repositories${suffix}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+    const allToken = await mint(104);
+    const all = await list(allToken);
+    expect(all.status).toBe(200);
+    const allBody = (await all.json()) as { repositories: unknown[] };
+    expect(allBody.repositories).toHaveLength(3);
+    expect(allBody).toEqual({
+      total_count: 3,
+      repository_selection: "all",
+      repositories: expect.arrayContaining([
+        expect.objectContaining({
+          full_name: "acme/private-project",
+          private: true,
+          url: `${base}/repos/acme/private-project`,
+        }),
+        expect.objectContaining({ full_name: "acme/public-project", private: false }),
+        expect.objectContaining({ full_name: "acme/excluded-public" }),
+      ]),
+    });
+
+    const userToken = await mint(106);
+    const userRepos = await list(userToken);
+    expect(await userRepos.json()).toEqual({
+      total_count: 1,
+      repository_selection: "all",
+      repositories: [expect.objectContaining({ full_name: "other-user/unrelated-user-public" })],
+    });
+
+    const selectedToken = await mint(105);
+    const first = await list(selectedToken, "?per_page=1");
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as {
+      total_count: number;
+      repository_selection: string;
+      repositories: { full_name: string }[];
+    };
+    expect(firstBody.total_count).toBe(2);
+    expect(firstBody.repository_selection).toBe("selected");
+    expect(firstBody.repositories).toHaveLength(1);
+    const nextUrl = first.headers.get("Link")?.match(/<([^>]+)>; rel="next"/)?.[1];
+    expect(nextUrl).toBeDefined();
+    const second = await app.request(nextUrl!, { headers: { Authorization: `Bearer ${selectedToken}` } });
+    const secondBody = (await second.json()) as typeof firstBody;
+    expect(second.status).toBe(200);
+    expect(secondBody.total_count).toBe(2);
+    expect(second.headers.get("Link")).not.toContain('rel="next"');
+    expect(secondBody.repositories).toHaveLength(1);
+    expect([...firstBody.repositories, ...secondBody.repositories].map((repo) => repo.full_name).sort()).toEqual([
+      "acme/private-project",
+      "acme/public-project",
+    ]);
+
+    const beyond = await list(selectedToken, "?per_page=1&page=3");
+    expect(await beyond.json()).toEqual({ total_count: 2, repository_selection: "selected", repositories: [] });
+
+    const narrowedToken = await mint(104, { repositories: ["public-project"] });
+    const narrowed = await list(narrowedToken);
+    expect(await narrowed.json()).toEqual({
+      total_count: 1,
+      repository_selection: "selected",
+      repositories: [expect.objectContaining({ full_name: "acme/public-project" })],
+    });
+
+    const emptyToken = await mint(105, { repository_ids: [] });
+    const empty = await list(emptyToken);
+    expect(await empty.json()).toEqual({ total_count: 0, repository_selection: "selected", repositories: [] });
+
+    expect((await app.request(`${base}/installation/repositories`)).status).toBe(401);
+    expect((await list("invalid")).status).toBe(401);
+    expect((await list("test-token")).status).toBe(403);
+    expect((await list(jwt)).status).toBe(403);
+  });
+
   it("inspects minted token metadata without exposing token values", async () => {
     vi.useFakeTimers();
     try {

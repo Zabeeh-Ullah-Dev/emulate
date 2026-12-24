@@ -1,7 +1,9 @@
 import { randomBytes } from "crypto";
 import type { RouteContext, AuthApp } from "@emulators/core";
+import { forbidden, parsePagination, setLinkHeader, unauthorized } from "@emulators/core";
 import { getGitHubStore } from "../store.js";
-import { formatApp } from "../helpers.js";
+import { formatApp, formatRepo } from "../helpers.js";
+import { installationCanAccessRepo } from "../route-helpers.js";
 
 export function appsRoutes({ app, store, baseUrl, tokenMap }: RouteContext): void {
   const gh = getGitHubStore(store);
@@ -236,6 +238,29 @@ export function appsRoutes({ app, store, baseUrl, tokenMap }: RouteContext): voi
       },
       201,
     );
+  });
+
+  app.get("/installation/repositories", (c) => {
+    const authUser = c.get("authUser");
+    if (!authUser && !c.get("authApp")) throw unauthorized();
+    if (!authUser?.installation) throw forbidden();
+
+    const { page, per_page } = parsePagination(c);
+    const repos = gh.repos
+      .all()
+      .filter((repo) => installationCanAccessRepo(authUser, repo))
+      .sort((a, b) => a.id - b.id);
+    const start = (page - 1) * per_page;
+
+    setLinkHeader(c, repos.length, page, per_page);
+    return c.json({
+      total_count: repos.length,
+      repository_selection: authUser.installation.repositorySelection,
+      repositories: repos.slice(start, start + per_page).map((repo) => {
+        const { permissions: _permissions, ...repository } = formatRepo(repo, gh, baseUrl);
+        return repository;
+      }),
+    });
   });
 
   app.get("/repos/:owner/:repo/installation", (c) => {

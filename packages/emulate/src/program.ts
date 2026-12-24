@@ -207,6 +207,7 @@ Configuration:
   Run 'npx emulate init' to create a starter emulate.config.yaml, or pass --seed <file>.
   GitHub App private keys may be omitted for createEmulator; CLI startup generates omitted keys only with
   --generated-secrets-file <path>.
+  GET /installation/repositories lists repositories granted to an installation token with page/per_page and Link headers.
 
 Twilio API coverage:
   Accounts, API keys, phone numbers, available phone number search, Messaging, Verify, Voice, Conversations, webhooks,

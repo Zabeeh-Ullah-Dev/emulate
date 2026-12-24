@@ -503,6 +503,10 @@ curl -X POST http://localhost:4001/app/installations/100/access_tokens \
   -H "Content-Type: application/json" \
   -d '{"permissions": {"contents": "read"}}'
 
+# List the repositories granted to an installation token
+curl 'http://localhost:4001/installation/repositories?per_page=30&page=1' \
+  -H "Authorization: Bearer <installation_token>"
+
 # Find installation for repo / org / user
 curl http://localhost:4001/repos/my-org/org-repo/installation
 curl http://localhost:4001/orgs/my-org/installation

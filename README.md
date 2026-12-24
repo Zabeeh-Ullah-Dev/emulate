@@ -774,6 +774,8 @@ JWT authentication: sign a JWT with `{ iss: "<app_id>" }` using the app's privat
 
 Installation access tokens act as the configured GitHub App bot for repository writes. Repository ownership, selected repository access, and requested App permissions remain enforced. Pull request merges require `contents: write` on the base repository. Pull request branch updates require `pull_requests: write` on the pull request repository and `contents: write` on the head repository.
 
+A GitHub App installation token can list its accessible repositories at `GET /installation/repositories`. The response contains `total_count`, `repository_selection`, and the current page of `repositories`. It respects the token's selected repository IDs (including any narrowing at mint time) and installation account. Use `page` and `per_page` with the `Link` response header to read subsequent pages.
+
 Inspect secret-free metadata for minted installation tokens at `GET /_emulate/installation-tokens`.
 
 **App webhook delivery**: When events occur on repos where a GitHub App is installed, the emulator mirrors real GitHub behavior:

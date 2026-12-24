@@ -39,6 +39,9 @@ npm install @emulators/github
 - `POST /repos/:owner/:repo/transfer` — transfer repo
 - `GET /repos/:owner/:repo/tags` — list tags
 
+### GitHub Apps
+- `GET /installation/repositories` - list repositories accessible to a GitHub App installation token. Returns `total_count`, `repository_selection`, and `repositories`; supports `page`, `per_page`, and `Link` headers. Respects selected repositories, including restrictions applied when minting the token.
+
 ### Contents & Commit History
 - `GET /repos/:owner/:repo/readme` — get the repository README
 - `GET /repos/:owner/:repo/contents/:path` — get a file or list a directory at a ref
